@@ -1,0 +1,18 @@
+%test.tex
+\documentclass{article}
+\usepackage{graphicx}
+\usepackage{skimcap} % loads T1 fontencoding inside package; you can also omit if you want to set options yourself
+
+\begin{document}
+
+\skimcap{$Default$: Circumlocutionary: Using too many words to express something.}
+
+\skimcap[30]{$30\%$: Circumlocutionary: Using too many words to express something.}
+
+\skimcap[50]{$50\%$: Circumlocutionary: Using too many words to express something.}
+
+\skimcap[30]{$80\%$: Circumlocutionary: Using too many words to express something.}
+
+\skimcapfile[50]{test_include}
+
+\end{document}

@@ -1,0 +1,174 @@
+% skimcap.sty
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{skimcap}[2026/01/21 v1.0 Minimal skimcap reading]
+
+\RequirePackage{expl3}
+\RequirePackage{xparse}
+
+\ExplSyntaxOn
+% variables
+\seq_new:N \l_sk_main_seq
+\str_new:N \l_sk_tmp_str
+\tl_new:N \l_sk_accum_tl
+\ior_new:N \l_sk_file_stream
+\int_new:N \l_sk_len_int
+\int_new:N \l_sk_mid_int
+\int_new:N \l_sk_pct_int
+\int_new:N \l_sk_dollar_count_int
+\bool_new:N \l_sk_in_math_bool
+
+% Count dollar signs - store result in integer variable
+\cs_new_protected:Npn \sk_count_dollars:n #1
+  {
+    \str_set:Nn \l_sk_tmp_str { #1 }
+    \int_zero:N \l_sk_dollar_count_int
+    \str_map_inline:Nn \l_sk_tmp_str
+      {
+        \str_if_eq:nnT { ##1 } { $ }
+          { \int_incr:N \l_sk_dollar_count_int }
+      }
+  }
+
+% Main processing function
+\cs_new_protected:Npn \sk_process_all:n #1
+  {
+    \bool_set_false:N \l_sk_in_math_bool
+    \tl_clear:N \l_sk_accum_tl
+    \seq_set_split:Nnn \l_sk_main_seq { ~ } { #1 }
+    
+    \seq_map_inline:Nn \l_sk_main_seq 
+      { 
+        \sk_process_token:n { ##1 } 
+      }
+    
+    % Output any remaining math accumulator
+    \bool_if:NT \l_sk_in_math_bool
+      {
+        \l_sk_accum_tl \space
+      }
+    
+    \unskip % remove trailing space
+  }
+
+% Process one token
+\cs_new_protected:Npn \sk_process_token:n #1
+  {
+    \str_set:Nn \l_sk_tmp_str { #1 }
+    
+    % If we're in math mode, accumulate until we find closing $
+    \bool_if:NTF \l_sk_in_math_bool
+      {
+        % Add to accumulator with space separator
+        \tl_put_right:Nn \l_sk_accum_tl { ~ #1 }
+        % Check if this token contains closing $
+        \str_if_in:nnT { #1 } { $ }
+          {
+            % Output accumulated math directly
+            \tl_use:N \l_sk_accum_tl
+            \space
+            \tl_clear:N \l_sk_accum_tl
+            \bool_set_false:N \l_sk_in_math_bool
+          }
+      }
+      {
+        % Check if token starts with backslash (LaTeX command) - skip it
+        \str_if_eq:eeTF { \str_item:Nn \l_sk_tmp_str { 1 } } { \c_backslash_str }
+          {
+            % Skip commands entirely
+          }
+          {
+            % Check if token contains $ (entering or complete math mode)
+            \str_if_in:nnTF { #1 } { $ }
+              {
+                % Count dollar signs - result stored in \l_sk_dollar_count_int
+                \sk_count_dollars:n { #1 }
+                % Check if even number (complete math expression in one token)
+                \int_if_even:nTF { \l_sk_dollar_count_int }
+                  {
+                    % Complete math in one token - output as-is
+                    #1 \space
+                  }
+                  {
+                    % Odd number of $ - entering math mode
+                    % Initialize accumulator WITHOUT leading space
+                    \bool_set_true:N \l_sk_in_math_bool
+                    \tl_clear:N \l_sk_accum_tl
+                    \tl_put_right:Nn \l_sk_accum_tl { #1 }
+                  }
+              }
+              {
+                % Regular word - process it
+                \sk_process_word:n { #1 }
+              }
+          }
+      }
+  }
+
+% Add variant for trim_spaces
+\cs_generate_variant:Nn \tl_trim_spaces:n { V }
+
+% Process one word: bold first N% characters
+\cs_new_protected:Npn \sk_process_word:n #1
+  {
+    \str_set:Nn \l_sk_tmp_str { #1 }
+    \int_set:Nn \l_sk_len_int { \str_count:N \l_sk_tmp_str }
+
+    % compute midpoint: floor(len * pct / 100)
+    \int_set:Nn \l_sk_mid_int { \int_eval:n { \l_sk_len_int * \l_sk_pct_int / 100 } }
+
+    % if pct>0 and word non-empty, ensure at least 1 char bolded
+    \int_compare:nNnTF { \l_sk_pct_int } > { 0 }
+      {
+        \int_compare:nNnTF { \l_sk_len_int } > { 0 }
+          { \int_compare:nNnTF { \l_sk_mid_int } < { 1 } { \int_set:Nn \l_sk_mid_int { 1 } } { } }
+          { }
+      }
+      { \int_zero:N \l_sk_mid_int }
+
+    % clamp mid to length
+    \int_compare:nNnT { \l_sk_mid_int } > { \l_sk_len_int } { \int_set:Nn \l_sk_mid_int { \l_sk_len_int } }
+
+    % typeset: bold first part if > 0, then remaining characters
+    \int_compare:nNnTF { \l_sk_mid_int } = { 0 }
+      {
+        \str_range:Nnn \l_sk_tmp_str { 1 } { \l_sk_len_int }
+      }
+      {
+        \textbf{\str_range:Nnn \l_sk_tmp_str { 1 } { \l_sk_mid_int }}
+        \str_range:Nnn \l_sk_tmp_str { \int_eval:n { \l_sk_mid_int + 1 } } { \l_sk_len_int }
+      }
+    \space
+  }
+
+% Command to read and process a file
+\cs_new_protected:Npn \sk_process_file:n #1
+  {
+    \ior_open:Nn \l_sk_file_stream { #1 }
+    \ior_map_inline:Nn \l_sk_file_stream
+      {
+        \sk_process_all:n { ##1 }
+      }
+    \ior_close:N \l_sk_file_stream
+  }
+
+% Standard command version
+\NewDocumentCommand \skimcap { O{50} +m }
+  {
+    \int_set:Nn \l_sk_pct_int { #1 }
+    \int_compare:nNnT { \l_sk_pct_int } < { 0 } { \int_set:Nn \l_sk_pct_int { 0 } }
+    \int_compare:nNnT { \l_sk_pct_int } > { 100 } { \int_set:Nn \l_sk_pct_int { 100 } }
+    \sk_process_all:n { #2 }
+  }
+
+% Command to read from file
+\NewDocumentCommand \skimcapfile { O{50} m }
+  {
+    \int_set:Nn \l_sk_pct_int { #1 }
+    \int_compare:nNnT { \l_sk_pct_int } < { 0 } { \int_set:Nn \l_sk_pct_int { 0 } }
+    \int_compare:nNnT { \l_sk_pct_int } > { 100 } { \int_set:Nn \l_sk_pct_int { 100 } }
+    \sk_process_file:n { #2 }
+  }
+
+\ExplSyntaxOff
+
+% end of package
